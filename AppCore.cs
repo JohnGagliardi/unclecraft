@@ -542,7 +542,6 @@ public sealed class AppCore(Action<string> post, IGameWindows windows, IUpdateHo
                     ["doneFiles"] = p.DoneFiles, ["totalFiles"] = p.TotalFiles, ["done"] = p.Done,
                 }));
             var game = await installer.Install(cts.Token);
-            List<ModInfo>? testMods = null;
 
             foreach (var c in choices)
             {
@@ -561,8 +560,6 @@ public sealed class AppCore(Action<string> post, IGameWindows windows, IUpdateHo
                 // the live server's sleep state doesn't matter here: start (or find) the test server instead
                 if (leases[0].TestServer == null)
                     throw new UiError("test_not_allowed", "This account can't use the test server.", choices[0].Name);
-                // the test server's extra client mods (Cobblemon...): only this launch gets them, live never does
-                testMods = await installer.FetchTestMods(leases[0].LeaseToken, cts.Token);
                 await StartTestServer(broker, leases[0], cts.Token);
             }
             else
@@ -570,6 +567,10 @@ public sealed class AppCore(Action<string> post, IGameWindows windows, IUpdateHo
                 // the host's server sleeps when nobody plays; logging in woke it, so wait until it's ready
                 await WaitForServer(broker, text => Event("status", new JsonObject { ["text"] = text }), cts.Token);
             }
+            // each player's extra client mods (Cobblemon...): personal ones on every launch, the test server's on a
+            // test launch only. Most people have none: their game gets exactly the host's mods.
+            var extraMods = new List<List<ModInfo>>();
+            foreach (var l in leases) extraMods.Add(await installer.FetchExtraMods(l.LeaseToken, test, cts.Token));
             cts.Token.ThrowIfCancellationRequested(); // last point Back can stop it: after this games start
             _playCts = null;
 
@@ -593,7 +594,7 @@ public sealed class AppCore(Action<string> post, IGameWindows windows, IUpdateHo
                     // split-screen: its own screen area (the tile mod places it; the size is the fallback without it)
                     var tile = started.Count > 1 ? await windows.SplitTile(i, started.Count) : null;
                     var size = started.Count > 1 ? windows.SplitSize(i, started.Count) : null;
-                    gp = GameLauncher.Launch(game, slot, token, address, size?.width, size?.height, tile, testMods);
+                    gp = GameLauncher.Launch(game, slot, token, address, size?.width, size?.height, tile, extraMods[i]);
                 }
                 catch { conn?.Dispose(); lock (_slots) _slots.Remove(slot); throw; }
                 games.Add(gp);

@@ -320,28 +320,33 @@ public sealed class GameInstaller(BrokerClient broker, Action<string> status, Ac
     }
 
     /// <summary>
-    /// The test server's extra client mods (e.g. Cobblemon), into the mod cache. Asked with the lease token: the broker
-    /// lists and serves them only to people allowed on the test server. Empty when the host has none (or an older broker).
+    /// One player's extra client mods (e.g. Cobblemon), into the mod cache: their personMods, plus the test server's
+    /// extras on a test launch. Asked with the lease token: the broker lists and serves them only to that person.
+    /// Empty when the host has none for them (or an older broker): the game gets exactly the host's mods.
     /// </summary>
-    public async Task<List<ModInfo>> FetchTestMods(string leaseToken, CancellationToken ct)
+    public async Task<List<ModInfo>> FetchExtraMods(string leaseToken, bool test, CancellationToken ct)
     {
-        var testMods = (await broker.GetManifest(leaseToken, ct)).TestMods;
+        var mf = await broker.GetManifest(leaseToken, ct);
+        var extras = (test ? mf.TestMods.Concat(mf.PersonMods) : mf.PersonMods)
+            .Where(x => !mf.Mods.Any(m => m.File.Equals(x.File, StringComparison.OrdinalIgnoreCase)))
+            .DistinctBy(x => x.File, StringComparer.OrdinalIgnoreCase).ToList();
+        if (extras.Count == 0) return extras;
         Directory.CreateDirectory(Paths.ModCache);
         var cached = new ModHashes(Paths.ModCache);
-        var todo = testMods.Where(m => !cached.IsCurrent(m)).ToList();
+        var todo = extras.Where(m => !cached.IsCurrent(m)).ToList();
         var total = todo.Sum(m => m.Size);
         long done = 0;
         for (var i = 0; i < todo.Count; i++)
         {
             progress(new InstallProgress("Mods", done, total, i, todo.Count, false));
-            status($"Downloading test server mod {todo[i].File} from the host...");
+            status($"Downloading extra mod {todo[i].File} from the host...");
             await broker.DownloadMod(todo[i], Path.Combine(Paths.ModCache, todo[i].File), leaseToken, ct); // checks the sha256
             cached.Set(todo[i]);
             done += todo[i].Size;
         }
         if (todo.Count > 0) progress(new InstallProgress("Mods", total, total, todo.Count, todo.Count, true));
-        Log.Info($"test server mods: {testMods.Count} ({todo.Count} downloaded)");
-        return testMods;
+        Log.Info($"extra mods{(test ? " (test server)" : "")}: {string.Join(", ", extras.Select(m => m.File))} ({todo.Count} downloaded)");
+        return extras;
     }
 
     private static List<string> StringArgs(JsonNode? n) =>
@@ -542,6 +547,30 @@ public static class GameLauncher
     /// <paramref name="tile"/> (split-screen only) is the window's screen rectangle: the tile mod then puts the window
     /// there without a frame, and the window starts at that size. Without a tile the mod is removed from the folder.
     /// </summary>
+    /// <summary>
+    /// Makes modsDir hold exactly the host's mods plus extraMods (from the verified mod cache); every other jar is
+    /// deleted, except the tile mod (TileMod.Prepare handles that one). Returns the wanted file names.
+    /// </summary>
+    public static HashSet<string> SyncMods(string modsDir, List<ModInfo> hostMods, IReadOnlyList<ModInfo>? extraMods)
+    {
+        Directory.CreateDirectory(modsDir);
+        var mods = extraMods is { Count: > 0 }
+            ? [.. hostMods, .. extraMods.Where(x => !hostMods.Any(m => m.File.Equals(x.File, StringComparison.OrdinalIgnoreCase)))]
+            : hostMods;
+        var wanted = mods.Select(m => m.File).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var copied = new ModHashes(modsDir);
+        foreach (var f in Directory.GetFiles(modsDir, "*.jar"))
+            if (!wanted.Contains(Path.GetFileName(f)) && !TileMod.IsTileMod(f)) { File.Delete(f); copied.Remove(Path.GetFileName(f)); }
+        foreach (var m in mods)
+        {
+            if (copied.IsCurrent(m)) continue;
+            copied.Remove(m.File);
+            File.Copy(Path.Combine(Paths.ModCache, m.File), Path.Combine(modsDir, m.File), true); // the cache copy was verified
+            copied.Set(m);
+        }
+        return wanted;
+    }
+
     public static GameProcess Launch(InstalledGame g, int slot, McToken token, string serverAddress, int? width, int? height,
         System.Drawing.Rectangle? tile = null, IReadOnlyList<ModInfo>? extraMods = null)
     {
@@ -551,23 +580,12 @@ public static class GameLauncher
         if (!File.Exists(options)) File.WriteAllLines(options, DefaultOptions);
         ControllerSetup.Apply(gameDir, slot);
 
-        // exactly the host's mods (plus the test server's extras on a test launch; the next live launch removes them)
+        // exactly the host's mods, plus this player's extras (personal, and the test server's on a test launch);
+        // a launch without them removes them again
         var modsDir = Path.Combine(gameDir, "mods");
-        Directory.CreateDirectory(modsDir);
-        var mods = extraMods is { Count: > 0 } ? [.. g.Mods, .. extraMods.Where(x => !g.Mods.Any(m => m.File.Equals(x.File, StringComparison.OrdinalIgnoreCase)))] : g.Mods;
-        var wanted = mods.Select(m => m.File).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var f in Directory.GetFiles(modsDir, "*.jar"))
-            if (!wanted.Contains(Path.GetFileName(f)) && !TileMod.IsTileMod(f)) File.Delete(f); // TileMod handles its own
+        var wanted = SyncMods(modsDir, g.Mods, extraMods);
         var tiled = TileMod.Prepare(modsDir, slot, tile != null && !wanted.Contains(TileMod.FileName));
         if (tiled) (width, height) = (tile!.Value.Width, tile.Value.Height);
-        var copied = new ModHashes(modsDir);
-        foreach (var m in mods)
-        {
-            if (copied.IsCurrent(m)) continue;
-            copied.Remove(m.File);
-            File.Copy(Path.Combine(Paths.ModCache, m.File), Path.Combine(modsDir, m.File), true); // the cache copy was verified
-            copied.Set(m);
-        }
 
         var natives = Path.Combine(gameDir, "natives");
         var vars = new Dictionary<string, string>

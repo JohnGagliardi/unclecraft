@@ -22,9 +22,10 @@ public sealed record TestServerInfo(string State, bool CanStart, string? Reason)
 public sealed record McToken(string Username, string Uuid, string AccessToken);
 public sealed record ModInfo(string File, long Size, string Sha256);
 /// <summary>TestMods: extra client mods for the host's test server only (e.g. Cobblemon). The broker lists them only
-/// when asked with the lease token of someone allowed on the test server; empty otherwise and on older brokers.</summary>
+/// when asked with the lease token of someone allowed on the test server; empty otherwise and on older brokers.
+/// PersonMods: extra client mods for that one person on every launch (live too), listed only with their lease token.</summary>
 public sealed record ClientManifest(string MinecraftVersion, string FabricLoaderVersion, List<ModInfo> Mods, bool TestMode,
-    List<ModInfo> TestMods);
+    List<ModInfo> TestMods, List<ModInfo> PersonMods);
 
 /// <summary>HTTPS client for the host's broker. Trusts exactly one certificate: the pinned SHA-256 fingerprint.</summary>
 public sealed class BrokerClient : IDisposable
@@ -122,16 +123,17 @@ public sealed class BrokerClient : IDisposable
         }
     }
 
-    /// <summary>bearer: a lease token, so the answer also lists the test server's extra mods for people allowed there.</summary>
+    /// <summary>bearer: a lease token, so the answer also lists that person's extra mods (test server and personal).</summary>
     public async Task<ClientManifest> GetManifest(string? bearer = null, CancellationToken ct = default)
     {
         var j = await Send(HttpMethod.Get, "/api/v1/client/manifest", bearer: bearer, ct: ct);
         var mods = ModList(j["mods"]);
         var testMods = ModList(j["testMods"]);
-        foreach (var m in mods.Concat(testMods))
+        var personMods = ModList(j["personMods"]);
+        foreach (var m in mods.Concat(testMods).Concat(personMods))
             if (!SafeModName(m.File)) throw new BrokerException($"The host's mod list has a bad file name: {m.File}. Tell the host.", "bad_manifest");
         return new ClientManifest(j["minecraftVersion"]!.GetValue<string>(), j["fabricLoaderVersion"]!.GetValue<string>(), mods,
-            j["testMode"]?.GetValue<bool>() ?? false, testMods);
+            j["testMode"]?.GetValue<bool>() ?? false, testMods, personMods);
     }
 
     private static List<ModInfo> ModList(JsonNode? n) => n is JsonArray a
@@ -143,7 +145,7 @@ public sealed class BrokerClient : IDisposable
         f.Length > 4 && f != "." && f != ".." && Path.GetFileName(f) == f && !f.Contains('/') && !f.Contains('\\')
         && f.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && f.EndsWith(".jar", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>bearer: the lease token, needed for the test server's extra mods.</summary>
+    /// <summary>bearer: the lease token, needed for the test server's and a person's extra mods.</summary>
     public async Task DownloadMod(ModInfo mod, string dest, string? bearer = null, CancellationToken ct = default)
     {
         HttpResponseMessage sent;

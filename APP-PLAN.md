@@ -75,6 +75,10 @@ without the IP.
   for people allowed on the test server, and serves them from `/client/mods/<file>` only with that Bearer. They go to
   mod-cache and into games/p1/mods for that launch only; the next live launch's "exactly the host's mods" cleanup
   deletes them (a switch re-copies ~160 MB from the cache, local only). No `testMods` (older broker) = as before.
+- **Per-person client mods (2026-11-30, Cobblemon limited go-live, v0.2.13).** On every launch, after login, the app asks
+  the manifest once per player's lease; `personMods` (same shape; only for people the broker lists, e.g. john) go
+  into that player's games/pN/mods next to the host's mods (test launch: + `testMods`). No key = exactly the host's
+  mods; a launch without them removes them. `GameInstaller.FetchExtraMods`, `GameLauncher.Launch(extraMods)`.
 
 ## Next
 
