@@ -534,13 +534,15 @@ public sealed class AppCore(Action<string> post, IGameWindows windows, IUpdateHo
         Log.Info(test ? "play: 1 player on the TEST SERVER" : $"play: {choices.Count} player(s)");
         try
         {
-            var game = await new GameInstaller(broker,
+            var installer = new GameInstaller(broker,
                 text => Event("status", new JsonObject { ["text"] = text }),
                 p => Event("progress", new JsonObject
                 {
                     ["stage"] = p.Stage, ["doneBytes"] = p.DoneBytes, ["totalBytes"] = p.TotalBytes,
                     ["doneFiles"] = p.DoneFiles, ["totalFiles"] = p.TotalFiles, ["done"] = p.Done,
-                })).Install(cts.Token);
+                }));
+            var game = await installer.Install(cts.Token);
+            List<ModInfo>? testMods = null;
 
             foreach (var c in choices)
             {
@@ -559,6 +561,8 @@ public sealed class AppCore(Action<string> post, IGameWindows windows, IUpdateHo
                 // the live server's sleep state doesn't matter here: start (or find) the test server instead
                 if (leases[0].TestServer == null)
                     throw new UiError("test_not_allowed", "This account can't use the test server.", choices[0].Name);
+                // the test server's extra client mods (Cobblemon...): only this launch gets them, live never does
+                testMods = await installer.FetchTestMods(leases[0].LeaseToken, cts.Token);
                 await StartTestServer(broker, leases[0], cts.Token);
             }
             else
@@ -589,7 +593,7 @@ public sealed class AppCore(Action<string> post, IGameWindows windows, IUpdateHo
                     // split-screen: its own screen area (the tile mod places it; the size is the fallback without it)
                     var tile = started.Count > 1 ? await windows.SplitTile(i, started.Count) : null;
                     var size = started.Count > 1 ? windows.SplitSize(i, started.Count) : null;
-                    gp = GameLauncher.Launch(game, slot, token, address, size?.width, size?.height, tile);
+                    gp = GameLauncher.Launch(game, slot, token, address, size?.width, size?.height, tile, testMods);
                 }
                 catch { conn?.Dispose(); lock (_slots) _slots.Remove(slot); throw; }
                 games.Add(gp);

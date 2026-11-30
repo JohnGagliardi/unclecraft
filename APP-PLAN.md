@@ -70,6 +70,11 @@ without the IP.
   `starting` (3 min limit, Cancel works), no `WaitForServer`, tunnel hello with `"target":"test"` (always tunnelled,
   also on the host's own PC), no voice relay. Errors: `test_*`, `low_memory`, `too_many_test_servers`, `busy`,
   `test_single`. Demos `?demo=testcard`, `teststart`, `testerror`.
+- **Test-server-only client mods (2026-11-30, for Cobblemon).** After login on a `target:"test"` launch the app asks
+  `GET /client/manifest` again with player 1's lease Bearer; the broker adds `testMods` (same shape as `mods`) only
+  for people allowed on the test server, and serves them from `/client/mods/<file>` only with that Bearer. They go to
+  mod-cache and into games/p1/mods for that launch only; the next live launch's "exactly the host's mods" cleanup
+  deletes them (a switch re-copies ~160 MB from the cache, local only). No `testMods` (older broker) = as before.
 
 ## Next
 

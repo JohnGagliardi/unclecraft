@@ -21,7 +21,10 @@ public sealed record Lease(string LeaseToken, string Person, string AccountName,
 public sealed record TestServerInfo(string State, bool CanStart, string? Reason);
 public sealed record McToken(string Username, string Uuid, string AccessToken);
 public sealed record ModInfo(string File, long Size, string Sha256);
-public sealed record ClientManifest(string MinecraftVersion, string FabricLoaderVersion, List<ModInfo> Mods, bool TestMode);
+/// <summary>TestMods: extra client mods for the host's test server only (e.g. Cobblemon). The broker lists them only
+/// when asked with the lease token of someone allowed on the test server; empty otherwise and on older brokers.</summary>
+public sealed record ClientManifest(string MinecraftVersion, string FabricLoaderVersion, List<ModInfo> Mods, bool TestMode,
+    List<ModInfo> TestMods);
 
 /// <summary>HTTPS client for the host's broker. Trusts exactly one certificate: the pinned SHA-256 fingerprint.</summary>
 public sealed class BrokerClient : IDisposable
@@ -119,25 +122,34 @@ public sealed class BrokerClient : IDisposable
         }
     }
 
-    public async Task<ClientManifest> GetManifest(CancellationToken ct = default)
+    /// <summary>bearer: a lease token, so the answer also lists the test server's extra mods for people allowed there.</summary>
+    public async Task<ClientManifest> GetManifest(string? bearer = null, CancellationToken ct = default)
     {
-        var j = await Send(HttpMethod.Get, "/api/v1/client/manifest", ct: ct);
-        var mods = j["mods"]!.AsArray().Select(m => new ModInfo(m!["file"]!.GetValue<string>(), m["size"]!.GetValue<long>(), m["sha256"]!.GetValue<string>())).ToList();
-        foreach (var m in mods)
+        var j = await Send(HttpMethod.Get, "/api/v1/client/manifest", bearer: bearer, ct: ct);
+        var mods = ModList(j["mods"]);
+        var testMods = ModList(j["testMods"]);
+        foreach (var m in mods.Concat(testMods))
             if (!SafeModName(m.File)) throw new BrokerException($"The host's mod list has a bad file name: {m.File}. Tell the host.", "bad_manifest");
         return new ClientManifest(j["minecraftVersion"]!.GetValue<string>(), j["fabricLoaderVersion"]!.GetValue<string>(), mods,
-            j["testMode"]?.GetValue<bool>() ?? false);
+            j["testMode"]?.GetValue<bool>() ?? false, testMods);
     }
+
+    private static List<ModInfo> ModList(JsonNode? n) => n is JsonArray a
+        ? a.Select(m => new ModInfo(m!["file"]!.GetValue<string>(), m["size"]!.GetValue<long>(), m["sha256"]!.GetValue<string>())).ToList()
+        : [];
 
     /// <summary>A mod name is a plain "x.jar" file name: no folders, no "..", nothing that could land outside the mods folder.</summary>
     private static bool SafeModName(string f) =>
         f.Length > 4 && f != "." && f != ".." && Path.GetFileName(f) == f && !f.Contains('/') && !f.Contains('\\')
         && f.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && f.EndsWith(".jar", StringComparison.OrdinalIgnoreCase);
 
-    public async Task DownloadMod(ModInfo mod, string dest, CancellationToken ct = default)
+    /// <summary>bearer: the lease token, needed for the test server's extra mods.</summary>
+    public async Task DownloadMod(ModInfo mod, string dest, string? bearer = null, CancellationToken ct = default)
     {
         HttpResponseMessage sent;
-        try { sent = await _http.GetAsync("/api/v1/client/mods/" + Uri.EscapeDataString(mod.File), HttpCompletionOption.ResponseHeadersRead, ct); }
+        using var req = new HttpRequestMessage(HttpMethod.Get, "/api/v1/client/mods/" + Uri.EscapeDataString(mod.File));
+        if (bearer != null) req.Headers.Authorization = new("Bearer", bearer);
+        try { sent = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct); }
         catch (HttpRequestException e) when (e.InnerException is System.Security.Authentication.AuthenticationException)
         { throw new BrokerException("The server's certificate does not match the fingerprint you entered. Check it with the host.", "bad_fingerprint"); }
         catch (HttpRequestException e)
@@ -154,7 +166,8 @@ public sealed class BrokerClient : IDisposable
             await IdleCopy.CopyAsync(src, fs, ct);
         }
         catch (TimeoutException) { File.Delete(tmp); throw new BrokerException($"Downloading mod {mod.File} from the host stalled; try again.", "timeout"); }
-        var hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(tmp)));
+        string hash;
+        using (var check = File.OpenRead(tmp)) hash = Convert.ToHexString(SHA256.HashData(check)); // streamed: mods can be 160 MB
         if (!hash.Equals(mod.Sha256, StringComparison.OrdinalIgnoreCase)) { File.Delete(tmp); throw new BrokerException($"Mod {mod.File} was corrupted in download; try again."); }
         File.Move(tmp, dest, true);
     }
