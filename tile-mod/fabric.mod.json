@@ -10,6 +10,7 @@
     "unclecraft_pause_panel": [
       "unclecraft.tile.pause.FamilyServerButton",
       "unclecraft.tile.pause.BackToHubButton",
+      "unclecraft.tile.pause.GoToPlayerButton",
       "unclecraft.tile.pause.SwitchPlayerButton"
     ]
   },
