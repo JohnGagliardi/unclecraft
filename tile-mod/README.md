@@ -12,11 +12,13 @@ Without that property the mod does nothing.
 - Coordinates are SDL window coordinates, top-left origin: physical pixels on Windows, points on macOS.
 - **Controllers** (`pads/PadClaim`, ticked by `PadTickMixin` at the end of `Minecraft.tick()`): with
   `-Dunclecraft.pads.player=N -Dunclecraft.pads.file=<games\pad-claims.txt>` (split-screen only; Game.cs empties the
-  file when player 1 starts) each window reads every pad from SDL and gives the next A press on a free pad to the
+  file when player 1 starts) each window reads A on every free pad through XInput (`pads/XInputA`, JNA, which
+  Minecraft ships; never by opening the pad in SDL: two games holding the same pad in SDL crash one of them with an
+  access violation, Controllable's own autoSelect included) and gives the next A press on a free pad to the
   lowest-numbered window still waiting (WASD users last), then makes it that window's Controllable controller
   (`AdaptiveControllerManager.setActiveController`). The shared file (Java Properties, file-locked) holds `alive.N`,
-  `pad.N` and `kb.N`. A pad is matched across windows by its SDL path (XInput slot / HID path), else GUID + player
-  index. Controllable's autoSelect is off in every split-screen folder (Game.cs `ControllerSetup`). Logger
+  `pad.N` and `kb.N`. A pad is matched across windows by its SDL path (`xinput#N` for Xbox pads on Windows, seen in
+  a real game), else GUID + player index. Only XInput pads can be claimed by A; others: Select Controller. Controllable's autoSelect is off in every split-screen folder (Game.cs `ControllerSetup`). Logger
   `unclecraft_pads` in each game's log lists the pads it sees and which one each player took.
 - Compiles against Controllable from `mod-cache` (Controllable 0.26.x API); if Controllable is missing or changed,
   PadClaim turns itself off and logs why, and the Select Controller menu still works.

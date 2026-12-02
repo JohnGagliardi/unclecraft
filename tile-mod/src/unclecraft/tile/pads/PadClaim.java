@@ -34,8 +34,9 @@ import java.util.*;
  *
  * Every window shows "Player N: press A on your controller"; the next A press on a controller nobody has taken goes to
  * the lowest-numbered window still waiting (a window whose player has used WASD goes last: that's a keyboard player).
- * Each window reads every pad straight from SDL (Controllable already allows background pad input), and the shared
- * file, under a file lock, says which pad each player took, so no pad goes to two windows. The pad is then made this
+ * Each window reads every free pad's A button through XInput (never by opening the pad in SDL: two processes with the
+ * same pad open in SDL crash), and the shared file, under a file lock, says which pad each player took, so no pad
+ * goes to two windows. So only XInput (Xbox-style) pads on Windows can be claimed this way. The pad is then made this
  * window's Controllable controller, exactly as if picked in Select Controller, and rumbles once.
  *
  * A pad is known across the windows by its SDL device path (XInput slot or HID path; the same in every process), else
@@ -54,7 +55,7 @@ public final class PadClaim {
     private long missingSince;
     private boolean keyboard;             // this window's player used WASD: offered pads last
     private int ticks;
-    private final Map<Integer, Long> handles = new HashMap<>(); // pads we opened to read A, by SDL instance id
+    private final Set<String> unreadable = new HashSet<>();      // pads we can't read A on (logged once)
     private final Set<Integer> armed = new HashSet<>();         // seen with A up since we started listening
     private Integer pressed;                                     // A went down on this pad; claimed on release
     private Map<Integer, String> lastPads = Map.of();
@@ -118,31 +119,28 @@ public final class PadClaim {
         } else {
             listen(m, pads);
         }
-        if (myKey != null) closeHandles();
+        if (myKey != null) stopListening();
         if (ticks % 10 == 0) withFile(true);
         if (ticks % 40 == 1 && myKey == null && mc.player != null) hint(mc, prompt(pads));
     }
 
     // ---- waiting for A ----
 
+    /** Watches A on every free pad. Never opens a pad in SDL (see XInputA): pads that aren't XInput pads (not Xbox
+     *  style, or not Windows) can't be claimed this way; their players pick them in Select Controller. */
     private void listen(AdaptiveControllerManager m, Map<Integer, String> pads) throws Exception {
         Set<String> taken = takenByOthers();
-        handles.keySet().removeIf(id -> {
-            if (pads.containsKey(id) && !taken.contains(pads.get(id))) return false;
-            SDLGamepad.SDL_CloseGamepad(handles.get(id));
-            armed.remove(id);
-            return true;
-        });
+        armed.removeIf(id -> !pads.containsKey(id) || taken.contains(pads.get(id)));
+        if (pressed != null && !armed.contains(pressed)) pressed = null;
         for (var e : pads.entrySet()) {
             int id = e.getKey();
             if (taken.contains(e.getValue())) continue;
-            Long h = handles.get(id);
-            if (h == null) {
-                long opened = SDLGamepad.SDL_OpenGamepad(id);
-                if (opened == 0L) continue;
-                handles.put(id, h = opened);
+            Boolean down = XInputA.aDown(XInputA.userOf(e.getValue()));
+            if (down == null) {
+                if (unreadable.add(e.getValue()))
+                    LOG.info("UncleCraft pads: can't read A on {} without opening it; pick it in Select Controller", e.getValue());
+                continue;
             }
-            boolean down = SDLGamepad.SDL_GetGamepadButton(h, SDLGamepad.SDL_GAMEPAD_BUTTON_SOUTH);
             if (!down) {
                 armed.add(id);
                 if (Integer.valueOf(id).equals(pressed)) { pressed = null; onPress(m, id, e.getValue()); }
@@ -150,7 +148,6 @@ public final class PadClaim {
                 pressed = id;
             }
         }
-        if (pressed != null && !handles.containsKey(pressed)) pressed = null;
     }
 
     /** A was pressed and let go on a free pad. It's ours only if we're the next window waiting. */
@@ -213,9 +210,7 @@ public final class PadClaim {
         return s;
     }
 
-    private void closeHandles() {
-        for (long h : handles.values()) SDLGamepad.SDL_CloseGamepad(h);
-        handles.clear();
+    private void stopListening() {
         armed.clear();
         pressed = null;
     }
