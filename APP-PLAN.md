@@ -84,6 +84,19 @@ without the IP.
   "Back to the city" (/lobby). Other features add buttons through `PausePanelEntry` (tile-mod/README.md). Tiling still
   needs `-Dunclecraft.tile`.
 
+- **Split-screen controllers, press A to claim (2026-12-02, branch `claude/splitscreen-pads-c923a8`, not tried with
+  real pads).** Kevin's F1: every pad showed as "Xbox Series X Controller" in Select Controller. Now the tile mod's
+  `PadClaim` asks "Player N: press A on your controller" and gives each window the pad its player pressed A on (in
+  player order; shared `games\pad-claims.txt`). autoSelect off in every split-screen folder; games/p1 gets it back on
+  its next one-player launch (marker `config\unclecraft-autoselect-off`). Pad names (Bluetooth names) not done: SDL
+  most likely reads Xbox pads through XInput on Windows (Controllable turns RawInput off), which doesn't say which
+  physical pad is in which slot, and press-A makes names unnecessary. In-game test 2026-12-02 (two offline games,
+  this PC's one pad): SDL calls the pad `xinput#0` in both games, the shared file works, no crash while both wait.
+  **Pre-existing crash found:** when one game holds a pad in SDL (Controllable) and a second game runs, one of them
+  usually dies with 0xC0000005, with no crash report, even with no UncleCraft mod (Controllable autoSelect in both).
+  With 2 different pads (each window holding its own) it's untested. That's why waiting windows read A through
+  XInput instead of opening pads.
+
 ## Next
 
 - **Encrypted game tunnel, phase 2:** waits until **all friends have updated the app**. Phase 1 is live: the app

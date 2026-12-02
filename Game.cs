@@ -23,6 +23,8 @@ public static class Paths
     public static string ModCache => Path.Combine(Root, "mod-cache");
     /// <summary>Each player slot on this PC has its own game folder (options, Controllable config, logs).</summary>
     public static string GameDir(int slot) => Path.Combine(Root, "games", $"p{slot}");
+    /// <summary>Shared by the windows of one split-screen: which controller each player took (tile mod's PadClaim).</summary>
+    public static string PadClaims => Path.Combine(Root, "games", "pad-claims.txt");
     public static string Settings => Path.Combine(Root, "settings.json");
 }
 
@@ -498,36 +500,65 @@ internal static class TileMod
 
 /// <summary>
 /// Controllable (MrCrayfish, 0.26.x) per game folder. Its config can't pick "controller number N": it has no index or
-/// GUID option. It remembers the pad picked in Controllable settings > Select Controller in
-/// config/controllable/selected_controllers.json (the pad's name, GUID, serial, vendor, product, ...), per folder, and
-/// with autoSelect on it grabs the first pad it sees. With several games on one PC that means every window takes pad 1.
-/// So games/p2-p4 get autoSelect = false: each starts with no pad until its player picks theirs once, and that folder
-/// then remembers it. games/p1 keeps autoSelect (one player just plugs in and plays).
+/// GUID option, and with autoSelect on it grabs the first pad it sees, so with several games on one PC every window
+/// would take pad 1. In split-screen the tile mod's PadClaim hands out the pads instead ("Player N: press A on your
+/// controller"), so every split-screen folder gets autoSelect = false. games/p1 also plays alone, where autoSelect is
+/// what you want: when split-screen turned it off there, a marker file says so, and the next one-player launch turns
+/// it back on (a player who switched it off themselves keeps it off). Without the tile mod (it couldn't be written),
+/// split-screen players pick their pad in Controllable settings > Select Controller, as before.
 /// </summary>
 internal static class ControllerSetup
 {
-    private static readonly System.Text.RegularExpressions.Regex AutoSelectOn =
-        new(@"^([ \t]*autoSelect[ \t]*=[ \t]*)true\b", System.Text.RegularExpressions.RegexOptions.Multiline);
+    private static readonly System.Text.RegularExpressions.Regex AutoSelect =
+        new(@"^([ \t]*autoSelect[ \t]*=[ \t]*)(true|false)\b", System.Text.RegularExpressions.RegexOptions.Multiline);
 
-    public static void Apply(string gameDir, int slot)
+    /// <summary>split: this launch is one window of a split-screen. Never throws.</summary>
+    public static void Apply(string gameDir, int slot, bool split)
     {
-        if (slot < 2) return;
         var cfg = Path.Combine(gameDir, "config", "controllable-client.toml");
+        var marker = Path.Combine(gameDir, "config", "unclecraft-autoselect-off");
         try
         {
-            if (!File.Exists(cfg))
+            if (split || slot >= 2)
             {
-                // first start of this folder: only this option; Controllable adds the rest with its defaults
                 Directory.CreateDirectory(Path.GetDirectoryName(cfg)!);
-                File.WriteAllText(cfg, "[options]\n\tautoSelect = false\n");
-                return;
+                var turnedOff = false;
+                if (!File.Exists(cfg))
+                {
+                    // first start of this folder: only this option; Controllable adds the rest with its defaults
+                    File.WriteAllText(cfg, "[options]\n\tautoSelect = false\n");
+                    turnedOff = true;
+                }
+                else
+                {
+                    var text = File.ReadAllText(cfg);
+                    var m = AutoSelect.Match(text);
+                    if (!m.Success || m.Groups[2].Value == "true")
+                    {
+                        // no autoSelect line = Controllable's default (true): add ours under [options]
+                        text = m.Success ? AutoSelect.Replace(text, "${1}false", 1)
+                            : text.Contains("[options]") ? text.Replace("[options]", "[options]\n\tautoSelect = false")
+                            : "[options]\n\tautoSelect = false\n" + text;
+                        File.WriteAllText(cfg, text);
+                        turnedOff = true;
+                    }
+                }
+                if (turnedOff && slot == 1) File.WriteAllText(marker, "UncleCraft turned Controllable's autoSelect off for split-screen; a one-player launch turns it back on.\n");
             }
-            var text = File.ReadAllText(cfg);
-            if (AutoSelectOn.IsMatch(text)) File.WriteAllText(cfg, AutoSelectOn.Replace(text, "${1}false"));
+            else if (File.Exists(marker))
+            {
+                if (File.Exists(cfg))
+                {
+                    var text = File.ReadAllText(cfg);
+                    if (AutoSelect.Match(text) is { Success: true } m && m.Groups[2].Value == "false")
+                        File.WriteAllText(cfg, AutoSelect.Replace(text, "${1}true", 1));
+                }
+                File.Delete(marker);
+            }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            Log.Info($"p{slot}: couldn't set Controllable's autoSelect ({e.Message}); this window may take pad 1 too");
+            Log.Info($"p{slot}: couldn't set Controllable's autoSelect ({e.Message})");
         }
     }
 }
@@ -575,21 +606,30 @@ public static class GameLauncher
     public static string SwitchFile(int slot) => Path.Combine(Paths.GameDir(slot), "switch-player.flag");
 
     public static GameProcess Launch(InstalledGame g, int slot, McToken token, string serverAddress, int? width, int? height,
-        System.Drawing.Rectangle? tile = null, IReadOnlyList<ModInfo>? extraMods = null)
+        System.Drawing.Rectangle? tile = null, IReadOnlyList<ModInfo>? extraMods = null, int? splitPlayer = null)
     {
         var gameDir = Paths.GameDir(slot);
         Directory.CreateDirectory(gameDir);
         var options = Path.Combine(gameDir, "options.txt");
         if (!File.Exists(options)) File.WriteAllLines(options, DefaultOptions);
-        ControllerSetup.Apply(gameDir, slot);
 
         // exactly the host's mods, plus this player's extras (personal, and the test server's on a test launch);
         // a launch without them removes them again
         var modsDir = Path.Combine(gameDir, "mods");
         var wanted = SyncMods(modsDir, g.Mods, extraMods);
+        // the tile mod goes into every game (F3 pause panel); split-screen (splitPlayer = this window's player number):
+        // it also places the window (with a tile) and hands out the controllers (PadClaim)
         var ourMod = TileMod.Prepare(modsDir, slot, !wanted.Contains(TileMod.FileName));
         var tiled = ourMod && tile != null;
+        var pads = ourMod && splitPlayer != null;
         if (tiled) (width, height) = (tile!.Value.Width, tile.Value.Height);
+        if (pads && splitPlayer == 1)
+        {
+            // a new split-screen: nobody has a controller yet (player 1 always starts first)
+            try { File.Delete(Paths.PadClaims); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Info($"couldn't reset {Paths.PadClaims}: {e.Message}"); }
+        }
+        ControllerSetup.Apply(gameDir, slot, pads);
         // F2 "Switch player" in the pause menu: the mod writes this file and quits; Watch() then reopens the name picker
         var switchFile = SwitchFile(slot);
         try { File.Delete(switchFile); } catch { /* not there */ }
@@ -633,6 +673,11 @@ public static class GameLauncher
         psi.ArgumentList.Add("-Xmx3G");
         if (tiled) psi.ArgumentList.Add(FormattableString.Invariant($"-Dunclecraft.tile={tile!.Value.X},{tile.Value.Y},{tile.Value.Width},{tile.Value.Height}"));
         if (ourMod) psi.ArgumentList.Add($"-Dunclecraft.switchFile={switchFile}");
+        if (pads)
+        {
+            psi.ArgumentList.Add(FormattableString.Invariant($"-Dunclecraft.pads.player={splitPlayer}"));
+            psi.ArgumentList.Add($"-Dunclecraft.pads.file={Paths.PadClaims}");
+        }
         foreach (var a in g.FabricJvmArgs) psi.ArgumentList.Add(Subst(a, vars));
         foreach (var a in Expand(g.VanillaJvmArgs, features)) psi.ArgumentList.Add(Subst(a, vars)); // includes -XstartOnFirstThread on macOS
         if (g.LoggingArg != null) psi.ArgumentList.Add(g.LoggingArg);

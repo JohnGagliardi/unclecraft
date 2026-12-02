@@ -628,7 +628,8 @@ public sealed class AppCore(Action<string> post, IGameWindows windows, IUpdateHo
                     var (screen, screens) = reseat ? (seat, of) : (i, started.Count);
                     var tile = screens > 1 ? await windows.SplitTile(screen, screens) : null;
                     var size = screens > 1 ? windows.SplitSize(screen, screens) : null;
-                    gp = GameLauncher.Launch(game, slot, token, address, size?.width, size?.height, tile, extraMods[i]);
+                    gp = GameLauncher.Launch(game, slot, token, address, size?.width, size?.height, tile, extraMods[i],
+                        screens > 1 ? screen + 1 : null); // split-screen: player screen+1 gets a pad by pressing A
                 }
                 catch { conn?.Dispose(); lock (_slots) _slots.Remove(slot); throw; }
                 games.Add(gp);

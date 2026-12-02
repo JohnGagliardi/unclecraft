@@ -3,6 +3,6 @@
   "minVersion": "0.8",
   "package": "unclecraft.tile.mixin",
   "compatibilityLevel": "JAVA_21",
-  "client": ["WindowMixin", "PauseScreenMixin"],
+  "client": ["WindowMixin", "PauseScreenMixin", "PadTickMixin"],
   "injectors": { "defaultRequire": 0 }
 }
