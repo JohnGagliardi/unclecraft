@@ -48,7 +48,7 @@ One PC can run up to four games at once, console-style split-screen.
   - 4 players: a 2x2 grid (1 top-left, 2 top-right, 3 bottom-left, 4 bottom-right).
   Each window opens right there, edge to edge, with no title bar (Windows and Mac; no permission needed). UncleCraft's
   own tiny mod (`tile-mod/`) does that from inside the game, and only for split-screen: a one-player game keeps the
-  normal window. To close a split-screen game, use Quit Game in its menu.
+  normal window. (The same mod is in every game: it adds Family Server buttons to the pause menu.) To close a split-screen game, use Quit Game in its menu.
 - **All or nothing:** every player takes a seat on the server. If there aren't enough free seats for everyone, nobody
   starts and you see **THE SERVER IS FULL**: try fewer players.
 - **Controllers:** plug them all in before you click Play. The keyboard and mouse work in whichever window you

@@ -3,8 +3,14 @@
   "id": "unclecraft_tile",
   "version": "1.0.0",
   "name": "UncleCraft Tile",
-  "description": "UncleCraft split-screen: puts the game window in its screen tile without a title bar. Inactive unless started with -Dunclecraft.tile=x,y,w,h.",
+  "description": "UncleCraft client mod: Family Server buttons in the pause menu; for split-screen (-Dunclecraft.tile=x,y,w,h) it also puts the game window in its screen tile without a title bar.",
   "environment": "client",
   "mixins": ["unclecraft_tile.mixins.json"],
+  "entrypoints": {
+    "unclecraft_pause_panel": [
+      "unclecraft.tile.pause.FamilyServerButton",
+      "unclecraft.tile.pause.BackToHubButton"
+    ]
+  },
   "depends": { "fabricloader": ">=0.20.0", "minecraft": "*" }
 }
