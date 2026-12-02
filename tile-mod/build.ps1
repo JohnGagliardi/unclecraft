@@ -10,8 +10,13 @@ $cp = @(
     "$lib\net\fabricmc\sponge-mixin\0.17.5+mixin.0.8.7\sponge-mixin-0.17.5+mixin.0.8.7.jar",
     "$lib\org\lwjgl\lwjgl\3.4.3\lwjgl-3.4.3.jar",
     "$lib\org\lwjgl\lwjgl-sdl\3.4.3\lwjgl-sdl-3.4.3.jar",
-    "$lib\org\slf4j\slf4j-api\2.0.17\slf4j-api-2.0.17.jar"
+    "$lib\org\slf4j\slf4j-api\2.0.17\slf4j-api-2.0.17.jar",
+    "$lib\com\mojang\brigadier\1.3.11\brigadier-1.3.11.jar"
 )
+# PadClaim (split-screen controllers) calls Controllable's API: compile against the host's copy in the mod cache.
+$ctl = Get-ChildItem "$env:LOCALAPPDATA\mc-shared\mod-cache\controllable-fabric-*.jar" -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -Last 1
+if (-not $ctl) { throw 'missing Controllable in mod-cache (start UncleCraft once so it fetches the host''s mods)' }
+$cp += $ctl.FullName
 foreach ($f in $cp) { if (-not (Test-Path $f)) { throw "missing $f (start UncleCraft once so it installs the game)" } }
 $classes = Join-Path $here 'build\classes'
 if (Test-Path $classes) { Remove-Item -Recurse -Force $classes }

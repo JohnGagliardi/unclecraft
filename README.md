@@ -46,11 +46,11 @@ One PC can run up to four games at once, console-style split-screen.
   normal window. To close a split-screen game, use Quit Game in its menu.
 - **All or nothing:** every player takes a seat on the server. If there aren't enough free seats for everyone, nobody
   starts and you see **THE SERVER IS FULL**: try fewer players.
-- **Controllers:** plug them all in before you click Play. The keyboard and mouse work in whichever window you
-  click. Player 1's game takes the first controller by itself. Players 2-4 start with no controller, so they don't
-  all grab controller 1. In each of those windows, open Controllable settings > **Select Controller** once and pick
-  that player's pad. The window's game folder remembers it for next time. Controllable can't be told "use controller
-  number 3", so the app can't pick for you. Two identical pads may need picking again after a restart.
+- **Controllers:** turn them all on. Each screen says **Player N: press A on your controller**: player 1 presses A
+  on their pad, then player 2 on theirs, and so on. Each pad then belongs to that screen (it rumbles once), so nobody
+  needs the Select Controller menu. If a pad switches off, its screen asks for A again after a few seconds. A
+  keyboard player just uses the keyboard (WASD) in their window; the pads then go to the other screens first.
+  Picking a pad in Controllable settings > **Select Controller** still works and wins.
 - Each screen has its own game folder (`games\p1` to `games\p4`: options, Controllable settings, logs). Games start
   10 seconds apart.
 

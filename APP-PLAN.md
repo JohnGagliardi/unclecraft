@@ -80,6 +80,15 @@ without the IP.
   into that player's games/pN/mods next to the host's mods (test launch: + `testMods`). No key = exactly the host's
   mods; a launch without them removes them. `GameInstaller.FetchExtraMods`, `GameLauncher.Launch(extraMods)`.
 
+- **Split-screen controllers, press A to claim (2026-12-02, branch `claude/splitscreen-pads-c923a8`, not tried with
+  real pads).** Kevin's F1: every pad showed as "Xbox Series X Controller" in Select Controller. Now the tile mod's
+  `PadClaim` asks "Player N: press A on your controller" and gives each window the pad its player pressed A on (in
+  player order; shared `games\pad-claims.txt`). autoSelect off in every split-screen folder; games/p1 gets it back on
+  its next one-player launch (marker `config\unclecraft-autoselect-off`). Pad names (Bluetooth names) not done: SDL
+  most likely reads Xbox pads through XInput on Windows (Controllable turns RawInput off), which doesn't say which
+  physical pad is in which slot, and press-A makes names unnecessary. The `unclecraft_pads` lines in each game's log
+  show each pad's SDL path, which settles the backend on the first real test.
+
 ## Next
 
 - **Encrypted game tunnel, phase 2:** waits until **all friends have updated the app**. Phase 1 is live: the app
