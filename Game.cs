@@ -456,10 +456,10 @@ public sealed class GameProcess(Process proc, int slot)
 }
 
 /// <summary>
-/// UncleCraft's own tiny Fabric client mod (tile-mod/, embedded in the app as "unclecraft-tile.jar"). With
-/// -Dunclecraft.tile=x,y,w,h it removes the game window's title bar and frame and puts the window in its split-screen
-/// tile, from inside the game (SDL3 can't have its frame removed from outside on macOS). It is only in games/pN/mods
-/// for split-screen launches; every other launch removes it, so normal play never has it.
+/// UncleCraft's own tiny Fabric client mod (tile-mod/, embedded in the app as "unclecraft-tile.jar"). It goes into
+/// games/pN/mods on every launch: it adds the Family Server buttons to the pause menu. Only with
+/// -Dunclecraft.tile=x,y,w,h (split-screen launches) does it also remove the game window's title bar and frame and put
+/// the window in its split-screen tile, from inside the game (SDL3 can't have its frame removed from outside on macOS).
 /// </summary>
 internal static class TileMod
 {
@@ -545,7 +545,7 @@ public static class GameLauncher
     /// Starts the game for one player slot. The access token only goes on the command line, never to disk.
     /// Java's console output goes to games/pN/launcher-java.log; WindowReady completes when the game window exists.
     /// <paramref name="tile"/> (split-screen only) is the window's screen rectangle: the tile mod then puts the window
-    /// there without a frame, and the window starts at that size. Without a tile the mod is removed from the folder.
+    /// there without a frame, and the window starts at that size. Without a tile the mod only adds its pause-menu buttons.
     /// </summary>
     /// <summary>
     /// Makes modsDir hold exactly the host's mods plus extraMods (from the verified mod cache); every other jar is
@@ -584,7 +584,7 @@ public static class GameLauncher
         // a launch without them removes them again
         var modsDir = Path.Combine(gameDir, "mods");
         var wanted = SyncMods(modsDir, g.Mods, extraMods);
-        var tiled = TileMod.Prepare(modsDir, slot, tile != null && !wanted.Contains(TileMod.FileName));
+        var tiled = TileMod.Prepare(modsDir, slot, !wanted.Contains(TileMod.FileName)) && tile != null;
         if (tiled) (width, height) = (tile!.Value.Width, tile.Value.Height);
 
         var natives = Path.Combine(gameDir, "natives");

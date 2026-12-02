@@ -79,6 +79,10 @@ without the IP.
   the manifest once per player's lease; `personMods` (same shape; only for people the broker lists, e.g. john) go
   into that player's games/pN/mods next to the host's mods (test launch: + `testMods`). No key = exactly the host's
   mods; a launch without them removes them. `GameInstaller.FetchExtraMods`, `GameLauncher.Launch(extraMods)`.
+- **Pause-menu buttons (2026-12-02, F3).** The tile mod (`tile-mod/`) now goes into every game, not only split-screen,
+  and adds a Family Server panel beside the pause menu: "Family Server" (the hub's triple-crouch quick menu) and
+  "Back to the city" (/lobby). Other features add buttons through `PausePanelEntry` (tile-mod/README.md). Tiling still
+  needs `-Dunclecraft.tile`.
 
 ## Next
 
