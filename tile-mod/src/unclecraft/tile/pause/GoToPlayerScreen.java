@@ -1,7 +1,7 @@
 package unclecraft.tile.pause;
 
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.StringWidget;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.ClientPacketListener;
@@ -22,6 +22,7 @@ public final class GoToPlayerScreen extends Screen {
     private static final int GAP = 8;
 
     private final Screen pause;
+    private Component hint = Component.empty();
 
     public GoToPlayerScreen(Screen pause) {
         super(Component.literal("Go to a player"));
@@ -41,9 +42,7 @@ public final class GoToPlayerScreen extends Screen {
         }
         names.sort(String.CASE_INSENSITIVE_ORDER);
 
-        this.addRenderableWidget(new StringWidget(0, 20, this.width, 12, this.title, this.font));
-        String hint = names.isEmpty() ? "Nobody else is on right now." : "Pick someone. They're asked first.";
-        this.addRenderableWidget(new StringWidget(0, 34, this.width, 12, Component.literal(hint), this.font));
+        this.hint = Component.literal(names.isEmpty() ? "Nobody else is on right now." : "Pick someone. They're asked first.");
 
         int top = 54;
         int rows = Math.max(1, (this.height - top - 40) / ROW);
@@ -68,6 +67,14 @@ public final class GoToPlayerScreen extends Screen {
 
         this.addRenderableWidget(Button.builder(Component.literal("Back"), (b) -> this.onClose())
             .bounds(this.width / 2 - 100, this.height - 30, 200, 20).build());
+    }
+
+    // drawn here: StringWidget in 26.x doesn't keep the x it is given, so it can't be centred
+    @Override
+    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
+        super.extractRenderState(g, mouseX, mouseY, delta);
+        g.centeredText(this.font, this.title, this.width / 2, 20, 0xFFFFFFFF);
+        g.centeredText(this.font, this.hint, this.width / 2, 34, 0xFFA0A0A0);
     }
 
     private void go(String command) {
