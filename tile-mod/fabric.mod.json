@@ -9,7 +9,8 @@
   "entrypoints": {
     "unclecraft_pause_panel": [
       "unclecraft.tile.pause.FamilyServerButton",
-      "unclecraft.tile.pause.BackToHubButton"
+      "unclecraft.tile.pause.BackToHubButton",
+      "unclecraft.tile.pause.SwitchPlayerButton"
     ]
   },
   "depends": { "fabricloader": ">=0.20.0", "minecraft": "*" }

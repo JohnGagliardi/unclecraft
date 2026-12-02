@@ -15,7 +15,8 @@ loggers); the game then runs as if the mod weren't there.
   `PausePanel.addTo`. Shown only on a server (not single player) and not when the menu is hidden (F3+Esc).
 - Built-in buttons: **Family Server** (`FamilyServerButton`) opens the hub's quick menu (gagliardi `LobbyShortcut`,
   the triple-crouch menu) by sending the five crouch changes it listens for; **Back to the city** (`BackToHubButton`)
-  runs `/lobby`. Helpers in `FamilyServer`: `connected`, `closeMenu`, `runCommand`, `openHubMenu`.
+  runs `/lobby`; **Switch player** (`SwitchPlayerButton`, F2) writes the file named by `-Dunclecraft.switchFile` and
+  quits, and the app then opens its name picker for that screen. Helpers in `FamilyServer`: `connected`, `closeMenu`, `runCommand`, `openHubMenu`.
 - **Adding a button (the hook):** implement `PausePanelEntry` (`order`, `label`, optional `tooltip`, `press`) in your
   own class with a public no-arg constructor, and add the class name to `fabric.mod.json` under
   `entrypoints.unclecraft_pause_panel`. Order slots: 10 Family Server, 20 Back to the city, 30 F2 name picker,

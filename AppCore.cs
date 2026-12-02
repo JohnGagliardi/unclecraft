@@ -543,6 +543,11 @@ public sealed class AppCore(Action<string> post, IGameWindows windows, IUpdateHo
         var people = choices.Where(c => c is not GuestChoice).Select(c => c.Name).ToList();
         if (people.Distinct(StringComparer.OrdinalIgnoreCase).Count() != people.Count)
             throw new UiError("error", "Each screen needs a different person (or a guest).");
+        // F2 "Switch player": one new player back into screen <seat> (0-based) of a running <of>-player split-screen
+        var seat = m["seat"]?.GetValue<int>() ?? 0;
+        var of = m["of"]?.GetValue<int>() ?? 0;
+        var reseat = of > 1 && choices.Count == 1 && seat >= 0 && seat < of && of <= Settings.MaxPlayers && !test;
+        if (!reseat) { seat = 0; of = 0; }
         if (choices[0] is PasswordChoice) _s.Player1 = choices[0].Name;
         if (choices.Count > 1) _s.Players = [.. choices.Skip(1).Select(c => c is GuestChoice ? "guest" : c.Name)];
         _s.Save();
@@ -620,14 +625,15 @@ public sealed class AppCore(Action<string> post, IGameWindows windows, IUpdateHo
                     // Fetched right before each launch: in interim mode this is a short-lived one-time join name.
                     var token = await broker.GetMinecraftToken(lease);
                     // split-screen: its own screen area (the tile mod places it; the size is the fallback without it)
-                    var tile = started.Count > 1 ? await windows.SplitTile(i, started.Count) : null;
-                    var size = started.Count > 1 ? windows.SplitSize(i, started.Count) : null;
+                    var (screen, screens) = reseat ? (seat, of) : (i, started.Count);
+                    var tile = screens > 1 ? await windows.SplitTile(screen, screens) : null;
+                    var size = screens > 1 ? windows.SplitSize(screen, screens) : null;
                     gp = GameLauncher.Launch(game, slot, token, address, size?.width, size?.height, tile, extraMods[i]);
                 }
                 catch { conn?.Dispose(); lock (_slots) _slots.Remove(slot); throw; }
                 games.Add(gp);
                 if (lease.GuestOf == null) RememberedStore.Touch(hostKey, lease.Person);
-                _ = Watch(broker, brokerId, lease, gp, conn);
+                _ = Watch(broker, brokerId, lease, gp, conn, reseat ? seat : i, reseat ? of : started.Count);
                 leases.Remove(lease); // owned by Watch() now
                 if (i < started.Count - 1) await Task.Delay(10_000); // stagger startup: one game boots at a time
             }
@@ -695,7 +701,8 @@ public sealed class AppCore(Action<string> post, IGameWindows windows, IUpdateHo
     }
 
     /// <summary>Keeps the lease alive while the game runs, then gives the account back.</summary>
-    private async Task Watch(BrokerClient broker, string brokerId, Lease lease, GameProcess gp, IDisposable? conn)
+    /// <summary><paramref name="seat"/> (0-based) of <paramref name="of"/> screens: where this game sits, for "Switch player".</summary>
+    private async Task Watch(BrokerClient broker, string brokerId, Lease lease, GameProcess gp, IDisposable? conn, int seat, int of)
     {
         Interlocked.Increment(ref _running);
         var live = new LiveLease(brokerId, gp.Slot, lease);
@@ -720,6 +727,18 @@ public sealed class AppCore(Action<string> post, IGameWindows windows, IUpdateHo
             conn?.Dispose();
             lock (_live) _live.Remove(live);
             lock (_slots) _slots.Remove(gp.Slot);
+            // F2: the game's "Switch player" button wrote this before quitting: the page opens the name picker for that screen
+            try
+            {
+                var flag = GameLauncher.SwitchFile(gp.Slot);
+                if (gp.Proc.HasExited && File.Exists(flag))
+                {
+                    File.Delete(flag);
+                    Log.Info($"{lease.Person} switched player on screen {seat + 1} of {of}");
+                    Event("switch", new JsonObject { ["seat"] = seat, ["of"] = of, ["person"] = lease.Person });
+                }
+            }
+            catch (Exception e) { Log.Error("switch player check failed", e); }
             Interlocked.Decrement(ref _running);
             DisposeRetired();
         }

@@ -571,6 +571,9 @@ public static class GameLauncher
         return wanted;
     }
 
+    /// <summary>The file the game's "Switch player" button (tile mod) writes before it quits.</summary>
+    public static string SwitchFile(int slot) => Path.Combine(Paths.GameDir(slot), "switch-player.flag");
+
     public static GameProcess Launch(InstalledGame g, int slot, McToken token, string serverAddress, int? width, int? height,
         System.Drawing.Rectangle? tile = null, IReadOnlyList<ModInfo>? extraMods = null)
     {
@@ -584,8 +587,12 @@ public static class GameLauncher
         // a launch without them removes them again
         var modsDir = Path.Combine(gameDir, "mods");
         var wanted = SyncMods(modsDir, g.Mods, extraMods);
-        var tiled = TileMod.Prepare(modsDir, slot, !wanted.Contains(TileMod.FileName)) && tile != null;
+        var ourMod = TileMod.Prepare(modsDir, slot, !wanted.Contains(TileMod.FileName));
+        var tiled = ourMod && tile != null;
         if (tiled) (width, height) = (tile!.Value.Width, tile.Value.Height);
+        // F2 "Switch player" in the pause menu: the mod writes this file and quits; Watch() then reopens the name picker
+        var switchFile = SwitchFile(slot);
+        try { File.Delete(switchFile); } catch { /* not there */ }
 
         var natives = Path.Combine(gameDir, "natives");
         var vars = new Dictionary<string, string>
@@ -625,6 +632,7 @@ public static class GameLauncher
         psi.ArgumentList.Add("-Xms1G");
         psi.ArgumentList.Add("-Xmx3G");
         if (tiled) psi.ArgumentList.Add(FormattableString.Invariant($"-Dunclecraft.tile={tile!.Value.X},{tile.Value.Y},{tile.Value.Width},{tile.Value.Height}"));
+        if (ourMod) psi.ArgumentList.Add($"-Dunclecraft.switchFile={switchFile}");
         foreach (var a in g.FabricJvmArgs) psi.ArgumentList.Add(Subst(a, vars));
         foreach (var a in Expand(g.VanillaJvmArgs, features)) psi.ArgumentList.Add(Subst(a, vars)); // includes -XstartOnFirstThread on macOS
         if (g.LoggingArg != null) psi.ArgumentList.Add(g.LoggingArg);

@@ -213,11 +213,14 @@ function renderCards() {
 /** The host lists everyone (feature "pick"), and this PC is set up there: a saved login proves it, nothing else is saved. */
 function canPick() { return S.features.has('pick') && S.saved.length > 0; }
 const NAME_RE = /^[A-Za-z0-9_]{3,16}$/;
-async function openPicker() {
+/** reseat {seat, of}: a game's "Switch player" button quit that screen; the pick starts a new game in the same place. */
+async function openPicker(reseat = null) {
   if (S.busy) return;
   const m = $('#pickModal'); const list = $('#pickList');
+  const go = (choice) => { closeModal(m); if (reseat) { Sound.click(); play([choice], null, reseat); } else choose(choice); };
   list.replaceChildren(el('span', { className: 'muted', textContent: 'Getting the names…' }));
-  $('#pickTitle').textContent = S.mode > 1 ? `Pick your name: player ${Math.max(1, S.slots.indexOf(null) + 1)}` : 'Pick your name';
+  $('#pickTitle').textContent = reseat ? (reseat.of > 1 ? `Who plays on the ${screenName(reseat.seat, reseat.of).toLowerCase()} screen now?` : 'Who plays now?')
+    : S.mode > 1 ? `Pick your name: player ${Math.max(1, S.slots.indexOf(null) + 1)}` : 'Pick your name';
   $('#visitorName').value = '';
   openModal(m);
   $('#pickBack').onclick = () => { Sound.back(); closeModal(m); };
@@ -225,19 +228,19 @@ async function openPicker() {
     e.preventDefault();
     const name = $('#visitorName').value.trim();
     if (!NAME_RE.test(name)) { toast('A name is 3-16 letters, numbers or _ (no spaces).', true); return; }
-    closeModal(m); choose({ kind: 'visitor', person: name });
+    go({ kind: 'visitor', person: name });
   };
   let people;
   try { people = (await call('people')).people || []; } catch (e) {
     list.replaceChildren(el('span', { className: 'err', textContent: e?.message || "Couldn't get the names. Try again." })); return;
   }
-  const taken = (n) => S.slots.some((c) => c && sameName(c.person, n));
+  const taken = (n) => !reseat && S.slots.some((c) => c && sameName(c.person, n));
   list.replaceChildren(...people.map((p) => {
     const busy = p.playing || taken(p.name);
     const b = el('button', { type: 'button', disabled: busy }, el('img', { src: avatarUrl(p.name), alt: '' }),
       el('span', {}, p.name, el('small', { textContent: p.playing ? 'playing now' : taken(p.name) ? 'on a screen here' : p.visitor ? 'visitor' : '' })));
     b.dataset.nav = ''; b.setAttribute('role', 'listitem');
-    b.onclick = () => { closeModal(m); choose({ kind: 'pick', person: p.name }); };
+    b.onclick = () => go({ kind: 'pick', person: p.name });
     return b;
   }));
   if (!people.length) list.replaceChildren(el('span', { className: 'muted', textContent: 'No names to pick yet. Make a visitor name below.' }));
@@ -616,13 +619,13 @@ function playTest(person) {
   S.saved.forEach((p) => { p.error = null; });
   Sound.click(); play([{ kind: 'saved', person }], 'test');
 }
-async function play(players, target = null) {
+async function play(players, target = null, reseat = null) {
   if (S.busy) return;
   S.busy = true; renderCards();
   Sound.launch();
   openLaunch(players, target === 'test');
   try {
-    await call('play', target ? { players, target } : { players });
+    await call('play', { players, ...(target ? { target } : {}), ...(reseat ? { seat: reseat.seat, of: reseat.of } : {}) });
   } catch (err) {
     if (err?.code === 'cancelled') { closeLaunch(); toast(err.message); return; }
     const person = err.person;
@@ -656,6 +659,12 @@ onEvent((m) => {
       break;
     case 'saved': S.saved = m.saved; renderCards(); break;
     case 'closed': toast(`${m.person}'s game closed. ${m.account} is free again.`); pollStatus(); break;
+    // F2: "Switch player" in a game's pause menu: pick who plays on that screen next
+    case 'switch':
+      if (S.busy || !S.features.has('pick')) break;
+      $$('.modal.open').forEach(closeModal);
+      openPicker({ seat: m.seat, of: m.of });
+      break;
   }
 });
 
