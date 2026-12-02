@@ -21,6 +21,10 @@ public sealed record InviteChoice(string Code, string? NewPassword = null) : Pla
 /// after the next free guest seat: "&lt;Person&gt;_P2", "_P3", "_P4".</summary>
 public sealed record GuestChoice() : PlayerChoice("Guest");
 
+/// <summary>"Pick your name" (F2): any person on the host's list, played on this PC without saving a login here. A new
+/// visitor (<paramref name="NewVisitor"/> true) makes an account of that name first; it stays on the host.</summary>
+public sealed record PickChoice(string Person, bool NewVisitor = false) : PlayerChoice(Person);
+
 /// <summary>Shared login logic for both windows: saved device, password, or invite code.</summary>
 public static class Logins
 {

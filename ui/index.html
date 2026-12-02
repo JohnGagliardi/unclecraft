@@ -94,6 +94,23 @@
   </form>
 </div>
 
+<!-- pick your name (F2): everyone on the host's server; a visitor makes a name that stays -->
+<div id="pickModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="pickTitle">
+  <div class="modal-card pick-card">
+    <div id="pickTitle" class="modal-title">Pick your name</div>
+    <p id="pickText" class="muted">You play as that player: their own things, worlds and saves.</p>
+    <div id="pickList" class="pick-list" role="list"></div>
+    <form id="visitorForm" class="visitor-form" autocomplete="off">
+      <label for="visitorName" class="muted">New here? Make your name (it stays for next time):</label>
+      <div class="row">
+        <input id="visitorName" maxlength="16" placeholder="YourName" spellcheck="false" data-nav>
+        <button type="submit" class="btn" data-nav>Play</button>
+      </div>
+    </form>
+    <div class="row"><button type="button" class="btn ghost" id="pickBack" data-nav>Back</button></div>
+  </div>
+</div>
+
 <!-- confirm -->
 <div id="confirmModal" class="modal" role="dialog" aria-modal="true">
   <div class="modal-card">

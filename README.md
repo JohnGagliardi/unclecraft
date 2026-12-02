@@ -37,6 +37,11 @@ One PC can run up to four games at once, console-style split-screen.
   other screen. Each of players 2-4 is another saved player, or **Guest of <player 1>** (when the host's server
   offers guests): no login of their own, they play as `<Player 1>_P2`, `_P3`, `_P4` with their own inventories.
   Click a filled screen to empty it. Emptying player 1 also removes the guests.
+- **Pick your name** (when the host's server offers it, instead of guests): on a PC where someone has logged in once,
+  any screen, including player 1, can pick any player on the server and play as them, with their own things, worlds
+  and saves. That's how you play as yourself at a friend's house. Nothing is saved on that PC. Someone already
+  playing is greyed out. New here? Type your own name under the list: it makes a visitor account that stays for next
+  time. The host's admins aren't on the list, except on the host's own PC.
 - **Layout** on the monitor the launcher is on (the taskbar stays visible):
   - 2 players: top and bottom halves, full width (player 1 on top).
   - 3 players: player 1 on the top half; players 2 and 3 share the bottom half, left and right.

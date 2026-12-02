@@ -103,6 +103,7 @@ public sealed class AppCore(Action<string> post, IGameWindows windows, IUpdateHo
                 "setMode" => SetMode(m),
                 "forget" => await Forget(m),
                 "play" => await Play(m),
+                "people" => await People(),
                 "cancel" => CancelPlay(),
                 "checkUpdate" => UpdateJson(await CheckUpdate(true)),
                 "applyUpdate" => await ApplyUpdate(),
@@ -470,6 +471,18 @@ public sealed class AppCore(Action<string> post, IGameWindows windows, IUpdateHo
 
     // ---------------- play ----------------
 
+    /// <summary>F2 "pick your name": the names this PC may play as ({people: [{name, playing, visitor?}]}).</summary>
+    private async Task<JsonNode> People()
+    {
+        var broker = Broker();
+        return new JsonObject { ["people"] = await broker.People(PickBearer()) };
+    }
+
+    /// <summary>Proof that this PC is set up on the server (a running game's lease or a saved login), for the name list
+    /// and a one-player pick. Saves nothing and logs nobody in.</summary>
+    private string PickBearer() => StatusBearer()
+        ?? throw new UiError("pick_needs_login", "This PC needs one saved player first. Log in once with a password or invite code, then everyone can pick their name.");
+
     private static PlayerChoice ParseChoice(JsonNode n, string hostKey)
     {
         var kind = n["kind"]?.GetValue<string>();
@@ -481,6 +494,14 @@ public sealed class AppCore(Action<string> post, IGameWindows windows, IUpdateHo
             return new SavedChoice(r);
         }
         if (kind == "guest") return new GuestChoice();
+        if (kind is "pick" or "visitor")
+        {
+            // a new visitor's name is also their in-game name (older people on the list may have spaces)
+            var mcSafe = person.Length is >= 3 and <= 16 && person.All(ch => ch is (>= 'A' and <= 'Z') or (>= 'a' and <= 'z') or (>= '0' and <= '9') or '_');
+            if (kind == "visitor" && !mcSafe) throw new UiError("bad_name", "A name is 3-16 letters, numbers or _ (no spaces).");
+            if (person.Length == 0) throw new UiError("error", "Pick a name first.");
+            return new PickChoice(person, kind == "visitor");
+        }
         if (kind == "invite")
         {
             var code = BrokerClient.NormalizeInvite(n["code"]?.GetValue<string>() ?? "")
@@ -549,7 +570,14 @@ public sealed class AppCore(Action<string> post, IGameWindows windows, IUpdateHo
                 current = c;
                 Event("phase", new JsonObject { ["phase"] = "login", ["person"] = c.Name });
                 // a guest needs player 1's lease: player 1 is always logged in first
-                var lease = c is GuestChoice ? await broker.GuestSession(leases[0], cts.Token) : await Logins.LoginAs(broker, c, hostKey);
+                // a picked name (F2) plays on player 1's lease, or on this PC's saved login when it is player 1 itself
+                var lease = c switch
+                {
+                    GuestChoice => await broker.GuestSession(leases[0], cts.Token),
+                    PickChoice pc => await broker.PickSession(leases.Count > 0 ? leases[0].LeaseToken : PickBearer(),
+                        pc.NewVisitor ? null : pc.Person, pc.NewVisitor ? pc.Person : null, cts.Token),
+                    _ => await Logins.LoginAs(broker, c, hostKey),
+                };
                 leases.Add(lease);
                 Log.Info($"lease: {lease.Person} on {lease.AccountName}{(lease.GuestOf != null ? $" (guest of {lease.GuestOf})" : "")}");
             }

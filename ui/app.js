@@ -60,6 +60,13 @@ const ERRORS = {
   // split-screen guests (the broker's message is shown above the hint)
   guest_in_use: ['GUESTS ALREADY PLAYING', 'Player 1 already has all their guests playing (up to 3). Close a guest\'s game first, or pick a saved player for that screen.'],
   guest_cannot_bring_guest: ["A GUEST CAN'T BRING A GUEST", 'Only player 1 can add a guest.'],
+  // pick your name (F2; the broker's message is shown above the hint)
+  already_playing: ['ALREADY PLAYING', 'That player is already on the server. Pick another name, or wait until they stop.'],
+  not_pickable: ["CAN'T PICK THAT NAME", 'That name isn\'t on the list any more. Pick another one.'],
+  name_taken: ['NAME ALREADY TAKEN', 'Someone on the server already has that name. Pick it from the list if it\'s you, or choose another.'],
+  bad_name: ['TRY ANOTHER NAME', 'A name is 3-16 letters, numbers or _ (no spaces).'],
+  too_many_visitors: ['TOO MANY NEW VISITORS TODAY', 'Ask the host to add more people.'],
+  pick_needs_login: ['LOG IN ONCE ON THIS PC', 'Someone needs to log in on this PC once (password or invite code). Then everyone can pick their name.'],
   // the host's test server (one allowed account; the broker's message is shown above the hint)
   test_not_allowed: ["NO TEST SERVER FOR YOU", "This account can't use the test server. Press a card's normal PLAY for the live server."],
   test_off: ['TEST SERVER IS OFF', 'The host has switched the test server off.'],
@@ -123,7 +130,8 @@ function renderSoundBtn() { $('#soundBtn').replaceChildren(iconSvg(Sound.on ? IC
  */
 function guestHost() {
   const p1 = S.slots[0];
-  if (S.mode < 2 || !S.features.has('guests') || !p1 || p1.kind === 'guest') return null;
+  // a host with "pick" (F2) has no guests: everyone picks their own name, and a visitor makes one
+  if (S.mode < 2 || !S.features.has('guests') || S.features.has('pick') || !p1 || p1.kind === 'guest') return null;
   return p1.kind === 'invite' ? { of: 'player 1', base: 'Guest' } : { of: p1.person, base: p1.person };
 }
 /** Guest names follow the host's rule: each guest gets the next free seat, <player 1>_P2, _P3, _P4 in screen order. */
@@ -148,6 +156,19 @@ function renderCards() {
       el('span', { className: 'when', textContent: free > 0 ? `Plays as ${name}, no account needed` : 'Click a screen to make room' }));
     card.onmouseenter = () => Sound.hover();
     card.onclick = () => choose({ kind: 'guest', person: name });
+    box.append(card);
+  }
+  if (canPick()) {
+    const picked = S.slots.filter((c) => c && (c.kind === 'pick' || c.kind === 'visitor')).length;
+    const card = el('button', { className: 'card pick' + (S.busy ? ' busy' : '') + (picked ? ' slotted' : '') });
+    card.dataset.nav = ''; card.setAttribute('role', 'listitem');
+    card.setAttribute('aria-label', 'Pick your name: play as any player on the server');
+    if (picked) card.dataset.slotname = picked === 1 ? '1 PICKED' : `${picked} PICKED`;
+    card.append(el('span', { className: 'tag', textContent: 'ANYONE' }), el('span', { className: 'plus', textContent: '?' }),
+      el('span', { className: 'name', textContent: 'Pick your name' }),
+      el('span', { className: 'when', textContent: 'Play as yourself on any PC' }));
+    card.onmouseenter = () => Sound.hover();
+    card.onclick = () => { Sound.click(); openPicker(); };
     box.append(card);
   }
   for (const p of S.saved) {
@@ -186,6 +207,40 @@ function renderCards() {
   add.onclick = () => { Sound.click(); openLogin(); };
   box.append(add);
   if (!S.saved.length) box.prepend(el('div', { className: 'empty-hint', textContent: 'No saved players on this PC yet. Log in once and you\'ll get a one-click card.' }));
+}
+
+/* ================= pick your name (F2) ================= */
+/** The host lists everyone (feature "pick"), and this PC is set up there: a saved login proves it, nothing else is saved. */
+function canPick() { return S.features.has('pick') && S.saved.length > 0; }
+const NAME_RE = /^[A-Za-z0-9_]{3,16}$/;
+async function openPicker() {
+  if (S.busy) return;
+  const m = $('#pickModal'); const list = $('#pickList');
+  list.replaceChildren(el('span', { className: 'muted', textContent: 'Getting the names…' }));
+  $('#pickTitle').textContent = S.mode > 1 ? `Pick your name: player ${Math.max(1, S.slots.indexOf(null) + 1)}` : 'Pick your name';
+  $('#visitorName').value = '';
+  openModal(m);
+  $('#pickBack').onclick = () => { Sound.back(); closeModal(m); };
+  $('#visitorForm').onsubmit = (e) => {
+    e.preventDefault();
+    const name = $('#visitorName').value.trim();
+    if (!NAME_RE.test(name)) { toast('A name is 3-16 letters, numbers or _ (no spaces).', true); return; }
+    closeModal(m); choose({ kind: 'visitor', person: name });
+  };
+  let people;
+  try { people = (await call('people')).people || []; } catch (e) {
+    list.replaceChildren(el('span', { className: 'err', textContent: e?.message || "Couldn't get the names. Try again." })); return;
+  }
+  const taken = (n) => S.slots.some((c) => c && sameName(c.person, n));
+  list.replaceChildren(...people.map((p) => {
+    const busy = p.playing || taken(p.name);
+    const b = el('button', { type: 'button', disabled: busy }, el('img', { src: avatarUrl(p.name), alt: '' }),
+      el('span', {}, p.name, el('small', { textContent: p.playing ? 'playing now' : taken(p.name) ? 'on a screen here' : p.visitor ? 'visitor' : '' })));
+    b.dataset.nav = ''; b.setAttribute('role', 'listitem');
+    b.onclick = () => { closeModal(m); choose({ kind: 'pick', person: p.name }); };
+    return b;
+  }));
+  if (!people.length) list.replaceChildren(el('span', { className: 'muted', textContent: 'No names to pick yet. Make a visitor name below.' }));
 }
 
 async function confirmForget(person) {
@@ -620,7 +675,9 @@ const Demo = {
       update: { state: demo === 'update' ? 'failed' : 'none', current: '0.2.3', notice: demo === 'update' ? "Couldn't check for updates." : null } };
     // ?demo=away: away from home with no saved login: the host sends only a count
     if (type === 'status' && demo === 'away') return { ok: true, testMode: false, mode: 'approved', accounts: { total: 6, free: 2 }, features: ['guests'], playing: [], playingCount: 4 };
-    if (type === 'status') return { ok: true, testMode: demo === 'test', mode: demo === 'test' ? 'test' : demo === 'interim' ? 'interim' : 'approved', accounts: { total: 6, free: 4 }, features: ['guests'], playing: [{ person: 'Ben', account: 'PoolAccount3', state: 'online', platform: 'java', world: 'Skyreach' }, { person: 'Mia', account: '', state: 'online', platform: 'console', world: 'Skyreach' }, { person: 'Uncle', account: 'PoolAccount1', state: 'reserved' }] };
+    // ?demo=pick: the host offers "Pick your name" (F2)
+    if (type === 'people') return { people: [{ name: 'Ben', playing: true }, { name: 'Lily', playing: false }, { name: 'Maya', playing: false }, { name: 'Sam_2', playing: false, visitor: true }] };
+    if (type === 'status') return { ok: true, testMode: demo === 'test', mode: demo === 'test' ? 'test' : demo === 'interim' ? 'interim' : 'approved', accounts: { total: 6, free: 4 }, features: demo === 'pick' ? ['guests', 'pick'] : ['guests'], playing: [{ person: 'Ben', account: 'PoolAccount3', state: 'online', platform: 'java', world: 'Skyreach' }, { person: 'Mia', account: '', state: 'online', platform: 'console', world: 'Skyreach' }, { person: 'Uncle', account: 'PoolAccount1', state: 'reserved' }] };
     return {};
   },
 };

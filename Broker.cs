@@ -238,7 +238,22 @@ public sealed class BrokerClient : IDisposable
     public async Task<Lease> GuestSession(Lease player1, CancellationToken ct = default) =>
         ToLease(await Send(HttpMethod.Post, "/api/v1/sessions/guest", new { }, player1.LeaseToken, ct));
 
-    /// <summary>The optional features a broker lists in GET /status ("guests"); none on older brokers.</summary>
+    /// <summary>"Pick your name" (feature "pick"): everyone this PC may play as. <paramref name="bearer"/> is a lease or
+    /// device token of this PC. Each item: {name, playing, visitor?}.</summary>
+    public async Task<JsonArray> People(string bearer, CancellationToken ct = default) =>
+        (await Send(HttpMethod.Get, "/api/v1/people", bearer: bearer, ct: ct))["people"]?.DeepClone() as JsonArray ?? [];
+
+    /// <summary>Plays as <paramref name="person"/> from the list, or makes visitor <paramref name="newVisitor"/> (an account
+    /// that stays) and plays as them. <paramref name="bearer"/>: player 1's lease token, or this PC's device token for a
+    /// one-player pick. The answer is a normal lease, never with a device token (nothing is saved on this PC).</summary>
+    public async Task<Lease> PickSession(string bearer, string? person, string? newVisitor, CancellationToken ct = default)
+    {
+        var body = new JsonObject { ["serverSignin"] = true };
+        if (newVisitor != null) body["newVisitor"] = newVisitor; else body["person"] = person;
+        return ToLease(await Send(HttpMethod.Post, "/api/v1/sessions/pick", body, bearer, ct));
+    }
+
+    /// <summary>The optional features a broker lists in GET /status ("guests", "pick"); none on older brokers.</summary>
     public static HashSet<string> Features(JsonNode? status) =>
         status?["features"] is JsonArray a ? a.Select(f => f?.GetValueKind() == System.Text.Json.JsonValueKind.String ? f.GetValue<string>() : null).OfType<string>().ToHashSet() : [];
 
