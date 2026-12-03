@@ -423,7 +423,7 @@ function renderServer() {
   if (!playing.length) ul.append(el('li', { className: 'none', textContent: count ? `${count} playing` : 'Nobody yet. Be the first!' }));
   for (const p of playing) {
     const console_ = p.platform === 'console'; // old brokers send no platform: they only listed launcher (PC) players
-    const sub = [p.account ? `as ${p.account}` : '', p.world ? `in ${p.world}` : ''].filter(Boolean).join(' · ');
+    const sub = [p.world ? `in ${p.world}` : ''].filter(Boolean).join(' · ');
     ul.append(el('li', {},
       el('img', { src: avatarUrl(p.person, 6), alt: '' }),
       el('div', {}, el('div', { className: 'p-name', textContent: `${p.person} ` }, el('span', { className: 'p-plat' + (console_ ? ' console' : ''), textContent: console_ ? 'CONSOLE' : 'PC' })),
@@ -658,7 +658,7 @@ onEvent((m) => {
       }
       break;
     case 'saved': S.saved = m.saved; renderCards(); break;
-    case 'closed': toast(`${m.person}'s game closed. ${m.account} is free again.`); pollStatus(); break;
+    case 'closed': toast(`${m.person}'s game closed.`); pollStatus(); break;
     // F2: "Switch player" in a game's pause menu: pick who plays on that screen next
     case 'switch':
       if (S.busy || !S.features.has('pick')) break;
