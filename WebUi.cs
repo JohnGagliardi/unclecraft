@@ -27,7 +27,9 @@ public sealed class WebUiForm : Form, IGameWindows, IUpdateHost
         Text = Platform.Title;
         try { Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!); } catch { /* default */ }
         BackColor = Color.FromArgb(18, 26, 48);
-        StartPosition = FormStartPosition.CenterScreen;
+        // Manual: CenterScreen centred the tiny default size, then OnHandleCreated grew it to 1200x800 toward the
+        // bottom right. OnHandleCreated now puts it where it was last closed (window.json), else centred.
+        StartPosition = FormStartPosition.Manual;
         Controls.Add(_web);
         Load += async (_, _) => await Init();
         FormClosing += (_, e) =>
@@ -46,6 +48,42 @@ public sealed class WebUiForm : Form, IGameWindows, IUpdateHost
         var area = Screen.FromHandle(Handle).WorkingArea;
         ClientSize = new Size(Math.Min((int)(1200 * k), area.Width - 40), Math.Min((int)(800 * k), area.Height - 40));
         MinimumSize = new Size((int)(900 * k), (int)(640 * k));
+        if (!RestorePlace()) Location = new Point(area.Left + (area.Width - Width) / 2, area.Top + (area.Height - Height) / 2);
+    }
+
+    // ---------------- window place (window.json, apart from settings.json, which AppCore rewrites whole) ----------------
+
+    private sealed record Place(int X, int Y, int W, int H, bool Max);
+    private static string PlaceFile => Path.Combine(Paths.Root, "window.json");
+
+    /// <summary>Last closed size and position, if its title bar would still be on a screen (monitors change).</summary>
+    private bool RestorePlace()
+    {
+        try
+        {
+            var p = System.Text.Json.JsonSerializer.Deserialize<Place>(File.ReadAllText(PlaceFile));
+            if (p == null || p.W < 200 || p.H < 200) return false;
+            var r = new Rectangle(p.X, p.Y, Math.Max(p.W, MinimumSize.Width), Math.Max(p.H, MinimumSize.Height));
+            var grip = new Rectangle(r.X + 40, r.Y, Math.Max(r.Width - 80, 1), 30); // the title bar, minus the edges
+            if (!Screen.AllScreens.Any(s => s.WorkingArea.IntersectsWith(grip))) return false;
+            Bounds = r;
+            if (p.Max) WindowState = FormWindowState.Maximized;
+            return true;
+        }
+        catch { return false; }
+    }
+
+    protected override void OnFormClosed(FormClosedEventArgs e)
+    {
+        try
+        {
+            var b = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+            Directory.CreateDirectory(Paths.Root);
+            File.WriteAllText(PlaceFile, System.Text.Json.JsonSerializer.Serialize(
+                new Place(b.X, b.Y, b.Width, b.Height, WindowState == FormWindowState.Maximized)));
+        }
+        catch { /* not worth a crash */ }
+        base.OnFormClosed(e);
     }
 
     [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);

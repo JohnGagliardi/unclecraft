@@ -59,7 +59,7 @@ public static class Logins
                 try
                 {
                     var lease = await broker.LoginWithDevice(token);
-                    RememberedStore.Rename(hostKey, sc.Saved.Person, lease.Person);
+                    RememberedStore.Rename(hostKey, sc.Saved.Person, lease.GuestOf ?? lease.Person); // a shared-login guest ("Peter_P2") stays saved as Peter
                     return lease;
                 }
                 catch (BrokerException e) when (e.Code == "device_token_invalid")
@@ -72,7 +72,7 @@ public static class Logins
                 try
                 {
                     var lease = await broker.LoginWithInvite(ic.Code, ic.NewPassword);
-                    if (lease.DeviceToken != null) RememberedStore.Add(hostKey, lease.Person, lease.DeviceId ?? "", lease.DeviceToken);
+                    if (lease.DeviceToken != null) RememberedStore.Add(hostKey, lease.GuestOf ?? lease.Person, lease.DeviceId ?? "", lease.DeviceToken);
                     return lease;
                 }
                 catch (BrokerException e) when (e.Body?["deviceToken"] is { } dt) // code spent, PC registered, but no free account
@@ -86,7 +86,7 @@ public static class Logins
                 try
                 {
                     var lease = await broker.Login(pc.Person, pc.Password, pc.Remember);
-                    if (lease.DeviceToken != null) RememberedStore.Add(hostKey, lease.Person, lease.DeviceId ?? "", lease.DeviceToken);
+                    if (lease.DeviceToken != null) RememberedStore.Add(hostKey, lease.GuestOf ?? lease.Person, lease.DeviceId ?? "", lease.DeviceToken);
                     return lease;
                 }
                 catch (BrokerException e) when (e.Body?["deviceToken"] is { } dt) // password right, but no free account
