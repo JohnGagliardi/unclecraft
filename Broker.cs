@@ -217,7 +217,8 @@ public sealed class BrokerClient : IDisposable
         j["deviceToken"]?.GetValue<string>(),
         j["deviceId"]?.GetValue<string>(),
         j["tunnel"]?["alpn"]?.GetValue<string>() is { Length: > 0 } alpn
-            ? new TunnelInfo(alpn, j["tunnel"]?["voicePort"]?.GetValue<int>() ?? 24454) : null,
+            ? new TunnelInfo(alpn, j["tunnel"]?["voicePort"]?.GetValue<int>() ?? 24454,
+                j["tunnel"]?["voicePorts"] is JsonArray vp ? vp.Select(x => x?.GetValue<int>() ?? 0).Where(x => x > 0).ToArray() : null) : null,
         j["guestOf"]?.GetValue<string>(),
         ToTestServer(j["testServer"]));
 
