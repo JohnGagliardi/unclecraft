@@ -9,7 +9,7 @@ using System.Text.Json.Nodes;
 namespace McShared;
 
 /// <summary>What the broker says about its game tunnel (lease "tunnel"); null = an older broker, connect directly.</summary>
-public sealed record TunnelInfo(string Alpn, int VoicePort);
+public sealed record TunnelInfo(string Alpn, int VoicePort, int[]? ExtraVoicePorts = null);
 
 /// <summary>
 /// Where Minecraft should connect, and what to stop when that game exits.
@@ -34,7 +34,7 @@ public static class GameConnection
         {
             await tunnel.Start();
             if (test) { Log.Info($"test server for {lease.Person}: no voice relay"); return ($"127.0.0.1:{tunnel.LocalPort}", new Both(tunnel, null)); }
-            var voice = VoiceRelay.Acquire(broker.Host, lease.Tunnel.VoicePort);
+            var voice = VoiceRelay.Acquire(broker.Host, lease.Tunnel.VoicePort, lease.Tunnel.ExtraVoicePorts);
             return ($"127.0.0.1:{tunnel.LocalPort}", new Both(tunnel, voice));
         }
         catch { tunnel.Dispose(); throw; }
@@ -221,19 +221,19 @@ public sealed class VoiceRelay : IDisposable
     private static VoiceRelay? _shared;
     private static int _refs;
 
-    private readonly UdpClient _local;
-    private readonly IPEndPoint _server;
+    // one local listener per voice port (the hub's, and e.g. the Pokémon server's); each forwards to the same port on the host
+    private readonly List<(UdpClient local, IPEndPoint server)> _ports = [];
     private readonly CancellationTokenSource _cts = new();
-    private readonly ConcurrentDictionary<IPEndPoint, (UdpClient up, long last)> _flows = new();
+    private readonly ConcurrentDictionary<(int port, IPEndPoint game), (UdpClient up, long last)> _flows = new();
 
     /// <summary>Starts (or shares) the relay. Returns null if the port is taken here, so the game still starts without voice.</summary>
-    public static IDisposable? Acquire(string host, int port)
+    public static IDisposable? Acquire(string host, int port, int[]? extraPorts = null)
     {
         lock (Gate)
         {
             if (_shared == null)
             {
-                try { _shared = new VoiceRelay(host, port); }
+                try { _shared = new VoiceRelay(host, port, extraPorts); }
                 catch (Exception e) { Log.Info($"voice relay not started (127.0.0.1:{port}: {e.Message}); voice chat won't connect"); return null; }
             }
             _refs++;
@@ -251,15 +251,24 @@ public sealed class VoiceRelay : IDisposable
         }
     }
 
-    private VoiceRelay(string host, int port)
+    private VoiceRelay(string host, int port, int[]? extraPorts)
     {
         var addr = IPAddress.TryParse(host, out var ip) ? ip
             : Dns.GetHostAddresses(host).FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork) ?? Dns.GetHostAddresses(host)[0];
-        _server = new IPEndPoint(addr, port);
-        _local = new UdpClient(new IPEndPoint(IPAddress.Loopback, port));
-        NoConnReset(_local);
-        Log.Info($"voice relay: udp 127.0.0.1:{port} -> {_server}");
-        _ = FromGames();
+        // the first port must bind (else no relay, as before); an extra port that is taken here only loses that server's voice
+        foreach (var p in new[] { port }.Concat(extraPorts ?? []).Distinct())
+        {
+            try
+            {
+                var local = new UdpClient(new IPEndPoint(IPAddress.Loopback, p));
+                NoConnReset(local);
+                var server = new IPEndPoint(addr, p);
+                _ports.Add((local, server));
+                Log.Info($"voice relay: udp 127.0.0.1:{p} -> {server}");
+            }
+            catch when (p != port) { Log.Info($"voice relay: extra port 127.0.0.1:{p} is taken here; voice on that server won't connect"); }
+        }
+        foreach (var (local, server) in _ports) _ = FromGames(local, server);
         _ = Sweep();
     }
 
@@ -269,31 +278,33 @@ public sealed class VoiceRelay : IDisposable
         if (OperatingSystem.IsWindows()) { try { u.Client.IOControl(-1744830452 /* SIO_UDP_CONNRESET */, [0], null); } catch { /* best effort */ } }
     }
 
-    private async Task FromGames()
+    private async Task FromGames(UdpClient local, IPEndPoint server)
     {
+        var lport = ((IPEndPoint)local.Client.LocalEndPoint!).Port;
         while (!_cts.IsCancellationRequested)
         {
             UdpReceiveResult r;
-            try { r = await _local.ReceiveAsync(_cts.Token); }
+            try { r = await local.ReceiveAsync(_cts.Token); }
             catch (OperationCanceledException) { return; }
             catch (ObjectDisposedException) { return; }
             catch (SocketException) { continue; }
             var now = Environment.TickCount64;
-            if (!_flows.TryGetValue(r.RemoteEndPoint, out var f))
+            var key = (lport, r.RemoteEndPoint);
+            if (!_flows.TryGetValue(key, out var f))
             {
-                var up = new UdpClient(_server.AddressFamily);
+                var up = new UdpClient(server.AddressFamily);
                 NoConnReset(up);
-                up.Connect(_server);
+                up.Connect(server);
                 f = (up, now);
-                _flows[r.RemoteEndPoint] = f;
-                _ = FromServer(r.RemoteEndPoint, up);
+                _flows[key] = f;
+                _ = FromServer(local, r.RemoteEndPoint, up);
             }
-            _flows[r.RemoteEndPoint] = (f.up, now);
+            _flows[key] = (f.up, now);
             try { await f.up.SendAsync(r.Buffer, _cts.Token); } catch { /* dropped, like any UDP packet */ }
         }
     }
 
-    private async Task FromServer(IPEndPoint game, UdpClient up)
+    private async Task FromServer(UdpClient local, IPEndPoint game, UdpClient up)
     {
         while (!_cts.IsCancellationRequested)
         {
@@ -301,7 +312,7 @@ public sealed class VoiceRelay : IDisposable
             try { r = await up.ReceiveAsync(_cts.Token); }
             catch (SocketException) { continue; }
             catch { return; } // cancelled or swept
-            try { await _local.SendAsync(r.Buffer, game, _cts.Token); } catch { /* dropped */ }
+            try { await local.SendAsync(r.Buffer, game, _cts.Token); } catch { /* dropped */ }
         }
     }
 
@@ -319,7 +330,7 @@ public sealed class VoiceRelay : IDisposable
     public void Dispose()
     {
         _cts.Cancel();
-        _local.Dispose();
+        foreach (var (l, _) in _ports) l.Dispose();
         foreach (var v in _flows.Values) v.up.Dispose();
         _flows.Clear();
         Log.Info("voice relay stopped");
